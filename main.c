@@ -4,6 +4,12 @@
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_render.h>
 #include <malloc.h>
+#include <stdlib.h>
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#include <emscripten/html5.h>
+#endif
 
 #include "space/object.h"
 #include "space/universe.h"
@@ -25,6 +31,7 @@ GameState gamestate = GAMESTATE_SPACE;
 int battling_horde = 0;
 int lives = MAX_LIVES;
 Battleground* battle = NULL;
+Universe* uni = NULL;
 
 SDL_Window* window;
 SDL_Renderer* renderer;
@@ -217,178 +224,247 @@ void DrawLives()
     }
 }
 
+void deinit()
+{
+    if (battle) DestroyBattleground(battle);
+    if (uni) DestroyUniverse(uni);
+
+    DeinitSound();
+
+    if (ship_burn_texture) SDL_DestroyTexture(ship_burn_texture);
+    if (earth_texture) SDL_DestroyTexture(earth_texture);
+    if (station_texture) SDL_DestroyTexture(station_texture);
+    if (alien_texture) SDL_DestroyTexture(alien_texture);
+    if (alien_step_texture) SDL_DestroyTexture(alien_step_texture);
+    if (ship_texture) SDL_DestroyTexture(ship_texture);
+
+    SDL_DestroyRenderer(renderer);
+    SDL_DestroyWindow(window);
+    SDL_Quit();
+}
+
+Uint64 prev_time = 0;
+bool running = false;
+const bool* keyboard = NULL;
+void loop()
+{
+    Uint64 current_time = SDL_GetTicks();
+    float dt = (current_time - prev_time) / 1000.f;
+    prev_time = current_time;
+
+    SDL_Event e;
+    while (SDL_PollEvent(&e)) switch (e.type) {
+    case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+        running = false;
+        break;
+
+    default:
+    }
+
+    ship_controls = MakeShipControls((bool*)keyboard);
+    fighter_controls = MakeFighterControls((bool*)keyboard);
+    switch (gamestate) {
+    case GAMESTATE_SPACE:
+        if (Universe_ShouldDie(uni)) {
+            PlaySoundEffect(BOOMBOOM);
+            StartExplosion(uni->ship->obj->x, uni->ship->obj->y, 120);
+            gamestate = GAMESTATE_SPACE_DEAD;
+            goto space_dead;
+        }
+
+        if (keyboard[SDL_SCANCODE_SPACE]) {
+            Universe_Update(uni);
+            Universe_Update(uni);
+            Universe_Update(uni);
+            Universe_Update(uni);
+        }
+        else {
+            Universe_Update(uni);
+        }
+
+        if (Universe_ShouldStartBattle(uni, &battling_horde)) { // NOTE: there may be a || true there, this will lock you into battle mode
+            battle = CreateBattleground();
+            gamestate = GAMESTATE_SHOOTER;
+            goto skip_tick;
+        }
+        else if (Universe_ShouldRefuel(uni)) {
+            PlaySoundEffect(REFUEL);
+            uni->ship->fuel = MAX_FUEL;
+        }
+        break;
+
+    case GAMESTATE_SHOOTER:
+        Battleground_Update(battle);
+        if (gamestate == GAMESTATE_SHOOTER_DEAD) {
+            StartExplosion(battle->fighter->x, battle->fighter->y, 120);
+            break;
+        }
+
+        if (battle->alien_count <= 0 && ExplosionOver()) {
+            DestroyBattleground(battle);
+            battle = NULL;
+            gamestate = GAMESTATE_SPACE;
+            DestroyAlienHorde(uni->hordes[battling_horde]);
+            uni->hordes[battling_horde] = NULL;
+            --uni->num_hordes;
+            goto skip_tick;
+        }
+        break;
+
+    case GAMESTATE_SPACE_DEAD:
+    space_dead:
+        if (ExplosionOver()) {
+            --lives;
+            uni->ship->obj->x = 400;
+            uni->ship->obj->y = 32;
+            uni->ship->obj->vx = 0.57f;
+            uni->ship->obj->vy = 0;
+            uni->ship->fuel = MAX_FUEL / 2;
+            gamestate = GAMESTATE_SPACE;
+        }
+        break;
+
+    case GAMESTATE_SHOOTER_DEAD:
+        if (ExplosionOver()) {
+            --lives;
+            gamestate = GAMESTATE_SHOOTER;
+        }
+        break;
+
+    default:
+    }
+
+    if (gamestate != GAMESTATE_SHOOTER_DEAD && ExplosionOver()) {
+        if (uni->num_hordes <= 0) {
+#ifndef __EMSCRIPTEN__
+            running = false;
+#endif
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Good Job!!!", "You Saved Amsterdam!!!!!!!", window);
+
+#if 0
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderClear(renderer);
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderDebugText(renderer, 0, 0, "Good Job!!! You Saved Amsterdam!!!!!!! Press space to continue");
+            SDL_RenderPresent(renderer);
+            SDL_Delay(1000);
+#endif
+
+#ifdef __EMSCRIPTEN__
+            if (uni) DestroyUniverse(uni);
+            if (battle) DestroyBattleground(battle);
+
+            gamestate = GAMESTATE_SPACE;
+            uni = CreateUniverse();
+            lives = MAX_LIVES;
+#endif
+
+            goto skip_tick;
+        }
+        if (lives <= 0) {
+#ifndef __EMSCRIPTEN__
+            running = false;
+#endif
+            SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Game Over!", "Earth is Doomed!!!", window);
+
+#if 0
+            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+            SDL_RenderClear(renderer);
+            SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
+            SDL_RenderDebugText(renderer, 0, 0, "Game Over! Earth is Doomed!!! Press space to continue");
+            SDL_RenderPresent(renderer);
+            SDL_Delay(1000);
+#endif
+
+#ifdef __EMSCRIPTEN__
+            if (uni) DestroyUniverse(uni);
+            if (battle) DestroyBattleground(battle);
+
+            gamestate = GAMESTATE_SPACE;
+            uni = CreateUniverse();
+            lives = MAX_LIVES;
+#endif
+
+            goto skip_tick;
+        }
+    }
+
+
+
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
+    SDL_RenderClear(renderer);
+
+    switch (gamestate) {
+    case GAMESTATE_SPACE:
+        DrawUniverse(uni);
+        break;
+
+    case GAMESTATE_SHOOTER:
+        DrawBattleground(battle);
+        break;
+
+    case GAMESTATE_SPACE_DEAD:
+        DrawUniverse(uni);
+        break;
+
+    case GAMESTATE_SHOOTER_DEAD:
+        DrawBattleground(battle);
+        break;
+
+    default:
+    }
+
+    DrawLives();
+
+    DrawExplosion();
+    UpdateExplosion();
+
+    SDL_RenderPresent(renderer);
+
+skip_tick:
+    // framerate cap
+//#ifndef __EMSCRIPTEN__
+    if (dt < minimum_frame_delta) SDL_Delay(minimum_frame_delta - dt);
+//#endif    
+    if (!running) {
+#ifdef __EMSCRIPTEN__
+        emscripten_cancel_main_loop();
+#endif
+        deinit();
+    }
+}
+
 int main(int argc, char** argv)
 {
     SDL_srand(1);
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO)) return 1;
 
-    bool running = true;
+    running = true;
     if (!SDL_CreateWindowAndRenderer("The Motion of Stars", 800, 600, 0, &window, &renderer)) {
-        goto init_failure;
+        SDL_Quit();
+        return 2;
     }
 
     InitSound();
 
     CreateTextures(renderer);
 
-    Universe* uni = CreateUniverse();
+    uni = CreateUniverse();
     //battle = CreateBattleground();
     
-    const bool* keyboard = SDL_GetKeyboardState(NULL);
+    keyboard = SDL_GetKeyboardState(NULL);
 
-    Uint64 prev_time = SDL_GetTicks();
+    prev_time = SDL_GetTicks();
+#ifndef __EMSCRIPTEN__
     while (running) {
-        Uint64 current_time = SDL_GetTicks();
-        float dt = (current_time - prev_time) / 1000.f;
-        prev_time = current_time;
-
-        SDL_Event e;
-        while (SDL_PollEvent(&e)) switch (e.type) {
-        case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
-            running = false;
-            break;
-
-        default:
-        }
-
-        ship_controls = MakeShipControls((bool*)keyboard);
-        fighter_controls = MakeFighterControls((bool*)keyboard);
-        switch (gamestate) {
-        case GAMESTATE_SPACE:
-            if (Universe_ShouldDie(uni)) {
-                PlaySoundEffect(BOOMBOOM);
-                StartExplosion(uni->ship->obj->x, uni->ship->obj->y, 120);
-                gamestate = GAMESTATE_SPACE_DEAD;
-                goto space_dead;
-            }
-            
-            if (keyboard[SDL_SCANCODE_SPACE]) {
-                Universe_Update(uni);
-                Universe_Update(uni);
-                Universe_Update(uni);
-                Universe_Update(uni);
-            }
-            else {
-                Universe_Update(uni);
-            }
-
-            if (Universe_ShouldStartBattle(uni, &battling_horde) || true) {
-                battle = CreateBattleground();
-                gamestate = GAMESTATE_SHOOTER;
-                goto skip_tick;
-            }
-            else if (Universe_ShouldRefuel(uni)) {
-                PlaySoundEffect(REFUEL);
-                uni->ship->fuel = MAX_FUEL;
-            }
-            break;
-
-        case GAMESTATE_SHOOTER:
-            Battleground_Update(battle);
-            if (gamestate == GAMESTATE_SHOOTER_DEAD) {
-                StartExplosion(battle->fighter->x, battle->fighter->y, 120);
-                break;
-            }
-
-            if (battle->alien_count <= 0 && ExplosionOver()) {
-                DestroyBattleground(battle);
-                battle = NULL;
-                gamestate = GAMESTATE_SPACE;
-                DestroyAlienHorde(uni->hordes[battling_horde]);
-                uni->hordes[battling_horde] = NULL;
-                --uni->num_hordes;
-                goto skip_tick;
-            }
-            break;
-
-        case GAMESTATE_SPACE_DEAD:
-        space_dead:
-            if (ExplosionOver()) {
-                --lives;
-                uni->ship->obj->x = 400;
-                uni->ship->obj->y = 32;
-                uni->ship->obj->vx = 0.57f;
-                uni->ship->obj->vy = 0;
-                uni->ship->fuel = MAX_FUEL / 2;
-                gamestate = GAMESTATE_SPACE;
-            }
-            break;
-
-        case GAMESTATE_SHOOTER_DEAD:
-            if (ExplosionOver()) {
-                --lives;
-                gamestate = GAMESTATE_SHOOTER;
-            }
-            break;
-
-        default:
-        }
-
-        if (gamestate != GAMESTATE_SHOOTER_DEAD && ExplosionOver()) {
-            if (uni->num_hordes <= 0) {
-                running = false;
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Good Job!!!", "You Saved Amsterdam!!!!!!!", window);
-                goto skip_tick;
-            }
-            if (lives <= 0) {
-                running = false;
-                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Game Over!", "Earth is Doomed!!!", window);
-                goto skip_tick;
-            }
-        }
-
-        
-
-        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
-        SDL_RenderClear(renderer);
-
-        switch (gamestate) {
-        case GAMESTATE_SPACE:
-            DrawUniverse(uni);
-            break;
-
-        case GAMESTATE_SHOOTER:
-            DrawBattleground(battle);
-            break;
-
-        case GAMESTATE_SPACE_DEAD:
-            DrawUniverse(uni);
-            break;
-
-        case GAMESTATE_SHOOTER_DEAD:
-            DrawBattleground(battle);
-            break;
-
-        default:
-        }
-
-        DrawLives();
-
-        DrawExplosion();
-        UpdateExplosion();
-
-        SDL_RenderPresent(renderer);
-
-skip_tick:
-        // framerate cap
-        if (dt < minimum_frame_delta) SDL_Delay(minimum_frame_delta - dt);
+        loop();
     }
+#else
 
-    if (battle) DestroyBattleground(battle);
-    DestroyUniverse(uni);
-
+    emscripten_set_main_loop(loop, 0, false);
+    //emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, minimum_frame_delta);
+#endif
 init_failure:
-    DeinitSound();
-
-    SDL_DestroyTexture(ship_burn_texture);
-    SDL_DestroyTexture(earth_texture);
-    SDL_DestroyTexture(station_texture);
-    SDL_DestroyTexture(alien_texture);
-    SDL_DestroyTexture(alien_step_texture);
-    SDL_DestroyTexture(ship_texture);
-
-    SDL_DestroyRenderer(renderer);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
+    
     return 0;
 }

@@ -1,0 +1,55 @@
+{
+    "version": 8,
+    "configurePresets": [
+        {
+            "name": "DebLinux",
+            "displayName": "Debug Linux",
+            "description": "Using compilers: C = /usr/bin/gcc, CXX = /usr/bin/g++",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+                "CMAKE_C_COMPILER": "/usr/bin/gcc",
+                "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "RelLinux",
+            "displayName": "Release Linux",
+            "description": "Using compilers: C = /usr/bin/gcc, CXX = /usr/bin/g++",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_INSTALL_PREFIX": "/usr",
+                "CMAKE_C_COMPILER": "/usr/bin/gcc",
+                "CMAKE_CXX_COMPILER": "/usr/bin/g++",
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "WebDebug",
+            "displayName": "Web Debug",
+            "description": "Using compilers: C = /gaming/clone/emsdk/upstream/emscripten/emcc, CXX = /gaming/clone/emsdk/upstream/emscripten/em++",
+            "binaryDir": "${sourceDir}/out/${presetName}",
+            "cacheVariables": {
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+                "CMAKE_C_COMPILER": "/gaming/clone/emsdk/upstream/emscripten/emcc",
+                "CMAKE_CXX_COMPILER": "/gaming/clone/emsdk/upstream/emscripten/em++",
+                "CMAKE_BUILD_TYPE": "Debug",
+                "EMSCRIPTEN": true
+            }
+        },
+        {
+            "name": "WebRelease",
+            "displayName": "Web Release",
+            "description": "Using compilers: C = /gaming/clone/emsdk/upstream/emscripten/emcc, CXX = /gaming/clone/emsdk/upstream/emscripten/em++",
+            "binaryDir": "${sourceDir}/out/${presetName}",
+            "cacheVariables": {
+                "CMAKE_INSTALL_PREFIX": "${sourceDir}/out/install/${presetName}",
+                "CMAKE_C_COMPILER": "/gaming/clone/emsdk/upstream/emscripten/emcc",
+                "CMAKE_CXX_COMPILER": "/gaming/clone/emsdk/upstream/emscripten/em++",
+                "CMAKE_BUILD_TYPE": "Release",
+                "EMSCRIPTEN": true
+            }
+        }
+    ]
+}
